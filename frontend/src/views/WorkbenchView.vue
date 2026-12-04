@@ -60,6 +60,9 @@
             >
               {{ action }}
             </button>
+            <button class="link" type="button" :data-testid="`detail-${row.id}`" @click="openDetail(row)">
+              查看
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -86,9 +89,48 @@
       </form>
     </div>
 
+    <div v-if="actionDialog" class="modal-backdrop" data-testid="action-modal">
+      <form class="modal" @submit.prevent="submitActionDialog">
+        <h3>{{ actionDialog.config.title }}</h3>
+        <p v-if="actionDialog.config.hint" class="page-desc">{{ actionDialog.config.hint }}</p>
+        <label v-for="field in actionDialog.config.fields" :key="field.key" class="create-field">
+          <span>{{ field.label }}</span>
+          <input
+            v-model="actionValues[field.key]"
+            :data-testid="`action-input-${field.key}`"
+            :placeholder="field.placeholder"
+            :required="field.required !== false"
+          />
+        </label>
+        <p v-if="errorMessage" class="error-text" data-testid="action-error">{{ errorMessage }}</p>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="actionDialog = null">取消</button>
+          <button class="btn primary" data-testid="submit-action" type="submit" :disabled="acting">
+            {{ acting ? '提交中…' : '确认提交' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <div v-if="detailEntry" class="modal-backdrop" data-testid="detail-modal">
+      <div class="modal">
+        <h3>{{ meta.entity }}详情 #{{ detailEntry.id }}</h3>
+        <dl class="detail-list">
+          <template v-for="item in detailItems" :key="item.label">
+            <dt>{{ item.label }}</dt>
+            <dd>{{ item.value }}</dd>
+          </template>
+        </dl>
+        <div class="page-actions">
+          <button class="btn" type="button" data-testid="close-detail" @click="detailEntry = null">关闭</button>
+        </div>
+      </div>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
-      <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
+      <span v-if="noticeMessage" class="notice-text" data-testid="notice">{{ noticeMessage }}</span>
+      <span v-if="errorMessage && !actionDialog" class="error-text" data-testid="error">{{ errorMessage }}</span>
     </footer>
   </section>
 </template>
@@ -99,22 +141,37 @@ import { computed, onMounted, ref } from 'vue'
 import {
   createEntry,
   downloadEntries,
+  getEntry,
   listEntries,
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { ActionDialog, EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
+const noticeMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const acting = ref(false)
+const actionDialog = ref<{ action: string; row: EntryRow; config: ActionDialog } | null>(null)
+const actionValues = ref<Record<string, string>>({})
+const detailEntry = ref<EntryRow | null>(null)
+const detailItems = computed(() =>
+  Object.entries(detailEntry.value ?? {}).map(([label, raw]) => ({
+    label,
+    value:
+      raw !== null && typeof raw === 'object'
+        ? JSON.stringify(raw)
+        : String(raw ?? '—'),
+  })),
+)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -147,15 +204,18 @@ async function exportRows() {
 function openCreate() {
   createValues.value = Object.fromEntries(meta.fields.map((field) => [field, '']))
   errorMessage.value = ''
+  noticeMessage.value = ''
   showCreate.value = true
 }
 
 async function submitCreate() {
   creating.value = true
   errorMessage.value = ''
+  noticeMessage.value = ''
   try {
     const result = await createEntry(meta.key, createValues.value)
     if (!result.ok) throw new Error(result.message)
+    noticeMessage.value = result.message
     showCreate.value = false
     await reload()
   } catch (error) {
@@ -165,14 +225,53 @@ async function submitCreate() {
   }
 }
 
-async function runAction(action: string, row: EntryRow) {
+function runAction(action: string, row: EntryRow) {
+  const config = meta.actionDialogs?.[action]
   errorMessage.value = ''
+  noticeMessage.value = ''
+  if (config) {
+    actionDialog.value = { action, row, config }
+    actionValues.value = Object.fromEntries(config.fields.map((field) => [field.key, '']))
+    return
+  }
+  void executeAction(action, row)
+}
+
+async function submitActionDialog() {
+  const dialog = actionDialog.value
+  if (!dialog) return
+  const ok = await executeAction(dialog.action, dialog.row, { ...actionValues.value })
+  if (ok) actionDialog.value = null
+}
+
+async function executeAction(
+  action: string,
+  row: EntryRow,
+  detail?: Record<string, string>,
+): Promise<boolean> {
+  acting.value = true
+  errorMessage.value = ''
+  noticeMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    const result = await applyAction(meta.key, Number(row.id), action, detail)
     if (!result.ok) throw new Error(result.message)
+    noticeMessage.value = result.message
     await reload()
+    return true
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+    return false
+  } finally {
+    acting.value = false
+  }
+}
+
+async function openDetail(row: EntryRow) {
+  errorMessage.value = ''
+  try {
+    detailEntry.value = await getEntry(meta.key, Number(row.id))
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '详情读取失败'
   }
 }
 

@@ -8,6 +8,19 @@ export type EntryRow = {
   [field: string]: string | number | boolean
 }
 
+export type ActionDialogField = {
+  key: string
+  label: string
+  placeholder?: string
+  required?: boolean
+}
+
+export type ActionDialog = {
+  title: string
+  hint?: string
+  fields: ActionDialogField[]
+}
+
 export type ModuleMeta = {
   key: string
   name: string
@@ -17,6 +30,7 @@ export type ModuleMeta = {
   statuses: string[]
   actions: string[]
   actionTargets: Record<string, string>
+  actionDialogs?: Record<string, ActionDialog>
   hold?: { action: string; source: string; match_field: string; source_status: string; message: string } | null
   metrics: string[]
 }

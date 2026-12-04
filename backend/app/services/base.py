@@ -65,17 +65,24 @@ class BaseModuleService:
         self.after_create(entry)
         return entry, []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def run_action(
+        self, entry_id: int, action: str, detail: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
         with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+            return self._run_action(entry_id, action, detail)
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(
+        self, entry_id: int, action: str, detail: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
         target = self.ACTION_RULES.get(action)
         if target is None:
             return None, f"动作「{action}」不属于{self.MODULE}可执行范围"
+        blocked = self.action_blocked(entry, action)
+        if blocked:
+            return None, blocked
         hold = self.ACTION_HOLD
         if hold and action == hold['action']:
             field = hold['match_field']
@@ -112,3 +119,11 @@ class BaseModuleService:
 
     def after_action(self, entry, action):
         pass
+
+    def action_blocked(self, entry, action) -> str | None:
+        """动作执行前的业务拦截；返回 None 表示放行，否则返回页面要说明的原因。"""
+        return None
+
+    def describe_create(self, entry) -> str:
+        """登记成功后的页面说明，各模块可按状态补充提示。"""
+        return f"{self.ENTITY}已登记"

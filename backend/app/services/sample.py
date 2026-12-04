@@ -9,7 +9,7 @@ class SampleService(BaseModuleService):
     ENTITY = "样本"
     OPERATION_TERM = "样本确认"
     ACTION_HOLD = None
-    LIST_FIELDS = ["样本编号", "样本类型", "采集日期", "保存条件", "负责人", "附注"]
+    LIST_FIELDS = ["样本编号", "样本类型", "采集日期", "采集凭证", "保存条件", "负责人", "附注"]
     REQUIRED_FIELDS = ["样本编号", "样本类型", "采集日期"]
     STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
     ACTION_RULES = {"样本确认": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
